@@ -1,5 +1,3 @@
-'use client';
-
 import { useState } from 'react';
 import { MoreHorizontal, File } from 'lucide-react';
 import Link from 'next/link';
@@ -68,10 +66,17 @@ type InvoicesTableProps = {
     onUpdateInvoice: (updatedInvoice: Invoice) => Promise<void>;
     isLoading: boolean;
     loadCustomerById?: (customerId: string) => Promise<Customer | undefined>;
-    firestore?: unknown;
-}
+};
 
-export function InvoicesTable({ invoices, title, description, onExport, onUpdateInvoice, isLoading, loadCustomerById }: InvoicesTableProps) {
+export function InvoicesTable({
+    invoices,
+    title,
+    description,
+    onExport,
+    onUpdateInvoice,
+    isLoading,
+    loadCustomerById,
+}: InvoicesTableProps) {
     const { toast } = useToast();
     const router = useRouter();
     const [isAlertOpen, setIsAlertOpen] = useState(false);

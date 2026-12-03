@@ -1,5 +1,3 @@
-'use client';
-
 import { Button } from '@/components/ui/button';
 
 export function ReportStatus({ loading, error, reload }: { loading: boolean; error?: string; reload: () => void }) {

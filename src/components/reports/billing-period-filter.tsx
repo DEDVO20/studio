@@ -13,7 +13,7 @@ export function BillingPeriodFilter({ mode, onModeChange, custom, onCustomChange
   onCustomChange: (range: BillingRange) => void;
   range: BillingRange | null;
   allowAll?: boolean;
-  label?: string;
+  label?: string; 
 }) {
   const id = useId();
 

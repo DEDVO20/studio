@@ -1,5 +1,3 @@
-'use client';
-
 import { MoreHorizontal, PlusCircle, File } from 'lucide-react';
 import Image from 'next/image';
 
