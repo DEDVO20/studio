@@ -3,6 +3,7 @@ import 'server-only';
 import { getAppSettings } from '@/lib/postgres-settings';
 import type { Invoice, InvoiceItem, Product, Customer } from '@/lib/types';
 import { query, withTransaction } from '@/lib/postgres';
+import { recordSaleCrates } from '@/lib/postgres-crates';
 
 type ProductRow = {
   id: string;
@@ -19,6 +20,7 @@ type ProductRow = {
   supplier: string;
   image_url: string;
   is_active: boolean;
+  returnable_crates_per_unit: number;
   created_at: Date | string;
   updated_at: Date | string;
 };
@@ -61,6 +63,8 @@ type InvoiceRow = {
 type CreateSaleInput = {
   customerId: string;
   discount: number;
+  requestId?: string;
+  crates: Array<{ productId: string; delivered: number; received: number }>;
   items: Array<{
     productId: string;
     quantity: number;
@@ -93,6 +97,7 @@ function mapProduct(row: ProductRow): Product {
     supplier: row.supplier,
     imageUrl: row.image_url,
     isActive: row.is_active,
+    returnableCratesPerUnit: row.returnable_crates_per_unit,
     createdAt: asDate(row.created_at),
     updatedAt: asDate(row.updated_at),
   };
@@ -142,7 +147,7 @@ export async function listActiveProducts() {
     `
       SELECT
         id, name, description, sku, barcode, price, cost, tax_rate, stock, min_stock,
-        category, supplier, image_url, is_active, created_at, updated_at
+        category, supplier, image_url, is_active, returnable_crates_per_unit, created_at, updated_at
       FROM products
       WHERE is_active = TRUE
       ORDER BY name ASC
@@ -178,6 +183,23 @@ export async function createSale(input: CreateSaleInput) {
   const settings = await getAppSettings();
 
   return withTransaction(async (client) => {
+    if (input.requestId) {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        `sale:${input.requestId}`,
+      ]);
+      const previous = await client.query<InvoiceRow>(
+        'SELECT * FROM invoices WHERE id = $1',
+        [input.requestId]
+      );
+      const invoice = previous.rows[0];
+      if (invoice) {
+        if (invoice.created_by !== input.createdBy || invoice.customer_id !== input.customerId) {
+          throw new Error('La solicitud ya corresponde a otra venta.');
+        }
+        return mapInvoice(invoice);
+      }
+    }
+
     if (!input.items.length) {
       throw new Error('Debes agregar al menos un producto.');
     }
@@ -186,13 +208,17 @@ export async function createSale(input: CreateSaleInput) {
       throw new Error('El descuento no puede ser negativo.');
     }
 
-    const lockedProducts: Product[] = [];
-    for (const item of input.items) {
+    const lockedProducts = new Map<string, Product>();
+    const orderedItems = [...input.items].sort((first, second) => first.productId.localeCompare(second.productId));
+    for (const item of orderedItems) {
+      if (lockedProducts.has(item.productId)) {
+        throw new Error('Cada producto debe aparecer una sola vez en la venta.');
+      }
       const productResult = await client.query<ProductRow>(
         `
           SELECT
             id, name, description, sku, barcode, price, cost, tax_rate, stock, min_stock,
-            category, supplier, image_url, is_active, created_at, updated_at
+            category, supplier, image_url, is_active, returnable_crates_per_unit, created_at, updated_at
           FROM products
           WHERE id = $1
           FOR UPDATE
@@ -215,11 +241,11 @@ export async function createSale(input: CreateSaleInput) {
         throw new Error(`Stock insuficiente para ${product.name}.`);
       }
 
-      lockedProducts.push(product);
+      lockedProducts.set(product.id, product);
     }
 
     const invoiceItems: InvoiceItem[] = input.items.map((item) => {
-      const product = lockedProducts.find((candidate) => candidate.id === item.productId)!;
+      const product = lockedProducts.get(item.productId)!;
       const subtotal = product.price * item.quantity;
       const taxAmount = subtotal * (product.taxRate || 0);
 
@@ -227,11 +253,32 @@ export async function createSale(input: CreateSaleInput) {
         productId: product.id,
         productName: product.name,
         quantity: item.quantity,
+        returnableCratesPerUnit: product.returnableCratesPerUnit,
         unitPrice: product.price,
         subtotal,
         taxRate: product.taxRate || 0,
         taxAmount,
       };
+    });
+
+    const confirmedCrates = new Map(input.crates.map((entry) => [entry.productId, entry]));
+    const crateLines = invoiceItems.filter((item) => (item.returnableCratesPerUnit ?? 0) > 0);
+    if (confirmedCrates.size !== input.crates.length || crateLines.length !== confirmedCrates.size) {
+      throw new Error('Confirma las canastas por producto antes de guardar la venta.');
+    }
+    const crateMovements = crateLines.map((item) => {
+      const delivered = item.quantity * (item.returnableCratesPerUnit ?? 0);
+      const confirmed = confirmedCrates.get(item.productId);
+      if (!confirmed || confirmed.delivered !== delivered) {
+        throw new Error(`La cantidad de canastas de ${item.productName} cambió. Actualiza el carrito.`);
+      }
+      if (confirmed.received > delivered) {
+        throw new Error(`Registra por separado las devoluciones adicionales de ${item.productName}.`);
+      }
+      if (input.customerId === 'general' && confirmed.received !== delivered) {
+        throw new Error('Selecciona un cliente identificado si quedan canastas pendientes de algún producto.');
+      }
+      return { productId: item.productId, productName: item.productName, delivered, received: confirmed.received };
     });
 
     const subtotal = invoiceItems.reduce((sum, item) => sum + item.subtotal, 0);
@@ -279,7 +326,7 @@ export async function createSale(input: CreateSaleInput) {
     }
 
     for (const item of input.items) {
-      const product = lockedProducts.find((candidate) => candidate.id === item.productId)!;
+      const product = lockedProducts.get(item.productId)!;
       const newStock = product.stock - item.quantity;
 
       await client.query(
@@ -339,9 +386,10 @@ export async function createSale(input: CreateSaleInput) {
           notes,
           due_date,
           created_by,
-          created_by_name
+          created_by_name,
+          id
         )
-        VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, 0, $8, 'pending', 'pos', $9, NOW() + ($10 * INTERVAL '1 day'), $11, $12)
+        VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, 0, $8, 'pending', 'pos', $9, NOW() + ($10 * INTERVAL '1 day'), $11, $12, COALESCE($13::uuid, gen_random_uuid()))
         RETURNING
           id, invoice_number, customer_id, customer_name, items, subtotal, tax, discount, total,
           paid_amount, balance, status, payment_method, notes, due_date, created_by, created_by_name,
@@ -360,9 +408,22 @@ export async function createSale(input: CreateSaleInput) {
         settings.invoice.defaultDueDateDays,
         input.createdBy,
         input.createdByName,
+        input.requestId ?? null,
       ]
     );
 
-    return mapInvoice(invoiceResult.rows[0]);
+    const invoice = mapInvoice(invoiceResult.rows[0]);
+    for (const movement of crateMovements) {
+      await recordSaleCrates(client, {
+        ...movement,
+        invoiceId: invoice.id,
+        customerId: invoice.customerId,
+        customerName: invoice.customerName,
+        createdBy: input.createdBy,
+        createdByName: input.createdByName,
+      });
+    }
+
+    return invoice;
   });
 }

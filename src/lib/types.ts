@@ -24,6 +24,7 @@ export type Product = {
   supplier: string;
   imageUrl: string;
   isActive: boolean;
+  returnableCratesPerUnit: number;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -45,6 +46,7 @@ export type InvoiceItem = {
   productId: string;
   productName: string;
   quantity: number;
+  returnableCratesPerUnit?: number;
   unitPrice: number;
   subtotal: number;
   taxRate: number;

@@ -33,6 +33,12 @@ Abre el SQL Editor de Supabase y ejecuta el contenido de:
 
 - `src/lib/postgres-schema.sql`
 
+### Actualizar una base existente
+
+Ejecuta las migraciones de `src/lib/migrations` en orden numérico con una conexión administrativa. La migración `003-business-rls.sql` habilita RLS en las tablas de BodegaStore, retira los permisos directos de `PUBLIC`, `anon` y `authenticated`, y concede al rol `bodegastore_backend` los permisos que usa el servidor. El acceso de los usuarios de BodegaStore sigue usando la sesión de la aplicación.
+
+Para que el servidor también quede sujeto a RLS, usa en `SUPABASE_DB_URL` un usuario de PostgreSQL dedicado, miembro de `bodegastore_backend`, sin `BYPASSRLS` y sin propiedad sobre las tablas. Crea ese usuario con una contraseña generada en tu gestor de secretos y concede la membresía con `GRANT bodegastore_backend TO bodegastore_web;` si eliges `bodegastore_web` como nombre. Con el pooler compartido de Supabase, usa el formato de usuario `bodegastore_web.[PROJECT-REF]`. Reserva la conexión administrativa para aplicar migraciones.
+
 ## Flujo recomendado
 
 1. Crear el proyecto en Supabase.

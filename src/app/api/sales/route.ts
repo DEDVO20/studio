@@ -1,25 +1,42 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 
+import { requirePosUser } from '@/lib/pos-session';
 import { createSale } from '@/lib/postgres-sales';
 
 export const runtime = 'nodejs';
 
+const saleSchema = z.object({
+  customerId: z.union([z.literal('general'), z.string().uuid().toLowerCase()]).default('general'),
+  requestId: z.string().uuid().toLowerCase().optional(),
+  discount: z.coerce.number().finite().nonnegative().default(0),
+  crates: z.array(z.object({
+    productId: z.string().uuid().toLowerCase(),
+    delivered: z.number().int().min(1).max(2147483647),
+    received: z.number().int().min(0).max(2147483647),
+  })).default([]),
+  items: z.array(z.object({
+    productId: z.string().uuid().toLowerCase(),
+    quantity: z.number().int().min(1).max(2147483647),
+  })),
+});
+
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as {
-      customerId?: string;
-      discount?: number;
-      items?: Array<{ productId: string; quantity: number }>;
-      createdBy?: string;
-      createdByName?: string;
-    };
+    const auth = await requirePosUser();
+    if ('error' in auth) {
+      return auth.error;
+    }
+
+    const parsed = saleSchema.safeParse(await request.json());
+    if (!parsed.success) {
+      return NextResponse.json({ message: 'Revisa las cantidades y los datos de la venta.' }, { status: 400 });
+    }
 
     const invoice = await createSale({
-      customerId: body.customerId ?? 'general',
-      discount: Number(body.discount ?? 0),
-      items: body.items ?? [],
-      createdBy: body.createdBy ?? '',
-      createdByName: body.createdByName ?? '',
+      ...parsed.data,
+      createdBy: auth.user.id,
+      createdByName: auth.user.displayName,
     });
 
     return NextResponse.json({ invoice }, { status: 201 });

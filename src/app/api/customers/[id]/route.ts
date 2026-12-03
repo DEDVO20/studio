@@ -52,7 +52,9 @@ export async function DELETE(
 ) {
   try {
     const { id } = await context.params;
-    await deleteCustomer(id);
+    if (!await deleteCustomer(id)) {
+      return NextResponse.json({ message: 'El cliente aún tiene canastas pendientes o a favor.' }, { status: 409 });
+    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('Error deleting customer in Postgres:', error);

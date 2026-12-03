@@ -33,6 +33,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { type Invoice, type Customer } from '@/lib/types';
+import { billingDay, formatBillingDay } from '@/lib/billing-period';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -167,7 +168,7 @@ export function InvoicesTable({ invoices, title, description, onExport, onUpdate
         // Detalles de la factura
         pdf.setFontSize(12);
         pdf.text('Fecha:', 14, 80);
-        pdf.text(format(invoice.createdAt, 'PPP', { locale: es }), 40, 80);
+        pdf.text(formatBillingDay(billingDay(invoice.createdAt)), 40, 80);
         pdf.text('Vence:', 14, 88);
         pdf.text(format(invoice.dueDate, 'PPP', { locale: es }), 40, 88);
         
@@ -278,7 +279,7 @@ export function InvoicesTable({ invoices, title, description, onExport, onUpdate
               </Badge>
             </TableCell>
             <TableCell className="hidden lg:table-cell">
-              {format(invoice.createdAt, 'MMM d, yyyy', { locale: es })}
+              {formatBillingDay(billingDay(invoice.createdAt))}
             </TableCell>
             <TableCell className="hidden md:table-cell text-right">
               ${invoice.total.toLocaleString('es-CO')}
@@ -369,6 +370,9 @@ export function InvoicesTable({ invoices, title, description, onExport, onUpdate
             <AlertDialogTitle>¿Estás seguro de cancelar esta factura?</AlertDialogTitle>
             <AlertDialogDescription>
                 Esta acción no se puede deshacer. La factura {selectedInvoice?.invoiceNumber} será marcada como cancelada.
+                {selectedInvoice?.customerId !== 'general' && selectedInvoice?.items.some(
+                  (item) => (item.returnableCratesPerUnit ?? 0) > 0
+                ) && ' Si el cliente devuelve canastas, registra las que recibas en Recolección. La cancelación de la factura no cambia ese saldo.'}
             </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

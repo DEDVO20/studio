@@ -1,1 +1,1 @@
-export { default } from './inventory-report-page-postgres';
+export { default } from './inventory-report';

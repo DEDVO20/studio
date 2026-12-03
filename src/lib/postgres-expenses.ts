@@ -52,18 +52,25 @@ function mapExpense(row: ExpenseRow): Expense {
   };
 }
 
-export async function listExpenses() {
+export async function listExpenses(filter?: { start: Date; end: Date; category: string }) {
   const result = await query<ExpenseRow>(
     `
       SELECT
         id, date, description, category, amount, payment_method, notes,
         created_by, created_by_name, created_at, updated_at
       FROM expenses
+      ${filter ? "WHERE date >= $1 AND date < $2 AND ($3 = '' OR category = $3)" : ''}
       ORDER BY date DESC, created_at DESC
-    `
+    `,
+    filter ? [filter.start, filter.end, filter.category] : []
   );
 
   return result.rows.map(mapExpense);
+}
+
+export async function listExpenseCategories() {
+  const result = await query<{ category: string }>('SELECT DISTINCT category FROM expenses ORDER BY category');
+  return result.rows.map((row) => row.category);
 }
 
 export async function createExpense(input: ExpenseInput) {

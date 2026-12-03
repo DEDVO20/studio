@@ -4,6 +4,7 @@ import type { PoolClient } from 'pg';
 
 import type { Customer, Invoice, InvoiceItem, Payment } from '@/lib/types';
 import { query, withTransaction } from '@/lib/postgres';
+import { buildSalesReport } from '@/lib/sales-report';
 
 type InvoiceRow = {
   id: string;
@@ -138,8 +139,9 @@ function getGeneralCustomer(): Customer {
   };
 }
 
-export async function getInvoiceDetail(invoiceId: string) {
-  const invoiceResult = await query<InvoiceRow>(
+export async function getInvoiceDetail(invoiceId: string, client?: PoolClient) {
+  const read = client ? client.query.bind(client) as typeof query : query;
+  const invoiceResult = await read<InvoiceRow>(
     `
       SELECT
         id,
@@ -176,7 +178,7 @@ export async function getInvoiceDetail(invoiceId: string) {
 
   let customer = getGeneralCustomer();
   if (invoice.customerId !== 'general') {
-    const customerResult = await query<CustomerRow>(
+    const customerResult = await read<CustomerRow>(
       `
         SELECT
           id,
@@ -201,7 +203,7 @@ export async function getInvoiceDetail(invoiceId: string) {
     }
   }
 
-  const paymentResult = await query<PaymentRow>(
+  const paymentResult = await read<PaymentRow>(
     `
       SELECT
         id,
@@ -228,7 +230,7 @@ export async function getInvoiceDetail(invoiceId: string) {
   };
 }
 
-export async function listInvoices() {
+export async function listInvoices(bounds?: { start: Date; end: Date }) {
   const result = await query<InvoiceRow>(
     `
       SELECT
@@ -252,11 +254,49 @@ export async function listInvoices() {
         created_at,
         updated_at
       FROM invoices
+      ${bounds ? 'WHERE created_at >= $1 AND created_at < $2' : ''}
       ORDER BY created_at DESC
-    `
+    `,
+    bounds ? [bounds.start, bounds.end] : []
   );
 
   return result.rows.map(mapInvoice);
+}
+
+export async function getSalesReport(
+  bounds: { start: Date; end: Date },
+  customer: string,
+  productIds: string[],
+) {
+  return withTransaction(async (client) => {
+    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const filters = `
+      AND ($3 = '' OR strpos(lower(i.customer_name), lower($3)) > 0)
+      AND (cardinality($4::text[]) = 0 OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements(i.items) AS item
+        WHERE item->>'productId' = ANY($4::text[])
+      ))
+    `;
+    const params = [bounds.start, bounds.end, customer, productIds];
+    const invoices = await client.query<InvoiceRow>(`
+      SELECT i.* FROM invoices i
+      WHERE i.created_at >= $1 AND i.created_at < $2
+      AND (i.status <> 'cancelled' OR i.cancelled_at >= $2)
+      ${filters}
+      ORDER BY i.created_at DESC, i.id DESC
+    `, params);
+    const payments = await client.query<InvoiceRow & { receipt_id: string; receipt_date: Date; receipt_amount: string }>(`
+      SELECT i.*, p.id AS receipt_id, p.created_at AS receipt_date, p.amount AS receipt_amount
+      FROM payments p JOIN invoices i ON i.id = p.invoice_id
+      WHERE p.created_at >= $1 AND p.created_at < $2
+      ${filters}
+      ORDER BY p.created_at DESC, p.id DESC
+    `, params);
+
+    return buildSalesReport(invoices.rows.map(mapInvoice), payments.rows.map((row) => ({
+      id: row.receipt_id, date: row.receipt_date, amount: Number(row.receipt_amount), invoice: mapInvoice(row),
+    })), productIds);
+  });
 }
 
 export async function updateInvoiceStatus(invoiceId: string, status: Invoice['status']) {
@@ -265,7 +305,7 @@ export async function updateInvoiceStatus(invoiceId: string, status: Invoice['st
       `
         UPDATE invoices
         SET status = $2, updated_at = NOW()
-        WHERE id = $1
+        WHERE id = $1 AND status <> 'cancelled'
         RETURNING
           id,
           invoice_number,
@@ -291,6 +331,8 @@ export async function updateInvoiceStatus(invoiceId: string, status: Invoice['st
     );
 
     if ((result.rowCount ?? 0) === 0) {
+      const existing = await query('SELECT id FROM invoices WHERE id = $1 AND status = $2', [invoiceId, 'cancelled']);
+      if (existing.rows.length > 0) throw new Error('Una factura cancelada no se puede reabrir.');
       return null;
     }
 
@@ -393,6 +435,7 @@ export async function updateInvoiceStatus(invoiceId: string, status: Invoice['st
         SET
           status = 'cancelled',
           balance = 0,
+          cancelled_at = NOW(),
           updated_at = NOW()
         WHERE id = $1
         RETURNING
@@ -540,6 +583,6 @@ export async function createInvoicePayment(input: CreateInvoicePaymentInput) {
       );
     }
 
-    return getInvoiceDetail(input.invoiceId);
+    return getInvoiceDetail(input.invoiceId, client);
   });
 }

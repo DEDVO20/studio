@@ -10,8 +10,8 @@ export const ROLES: { [key: string]: User['role'] } = {
 // The admin role has access to everything by default, handled separately.
 export const PERMISSIONS: Record<User['role'], string[]> = {
   admin: [], // This is handled as a special case in the hasPermission function.
-  seller: ['/pos', '/invoices', '/products', '/customers'],
-  accountant: ['/invoices', '/reports', '/expenses'],
+  seller: ['/pos', '/invoices', '/products', '/customers', '/receivables', '/collections'],
+  accountant: ['/invoices', '/reports', '/expenses', '/receivables'],
 };
 
 /**

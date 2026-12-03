@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Loader2, PlusCircle, Search, Trash2, User as UserIcon } from 'lucide-react';
 import Image from 'next/image';
@@ -54,6 +54,8 @@ export default function PosPagePostgres() {
   const [discount, setDiscount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [receivedByProduct, setReceivedByProduct] = useState<Record<string, number>>({});
+  const saleAttempt = useRef<{ payload: string; id: string } | null>(null);
 
   const loadBootstrap = async () => {
     setIsLoading(true);
@@ -108,6 +110,9 @@ export default function PosPagePostgres() {
   };
 
   const handleQuantityChange = (productId: string, quantity: number) => {
+    if (quantity <= 0) {
+      setReceivedByProduct(({ [productId]: _removed, ...remaining }) => remaining);
+    }
     setCart((previous) =>
       previous.map((item) =>
         item.product.id === productId ? { ...item, quantity } : item
@@ -118,6 +123,8 @@ export default function PosPagePostgres() {
   const clearCart = () => {
     setCart([]);
     setDiscount(0);
+    setReceivedByProduct({});
+    saleAttempt.current = null;
   };
 
   const subtotal = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
@@ -126,6 +133,14 @@ export default function PosPagePostgres() {
     0
   );
   const total = subtotal + tax - discount;
+  const crateLines = cart.filter((item) => item.quantity > 0 && item.product.returnableCratesPerUnit > 0)
+    .map(({ product, quantity }) => ({
+      productId: product.id, productName: product.name, delivered: quantity * product.returnableCratesPerUnit,
+      received: receivedByProduct[product.id] ?? 0,
+    }));
+  const invalidCrateReturn = crateLines.some((line) => !Number.isInteger(line.received) || line.received < 0 ||
+    line.received > line.delivered || line.delivered > 2147483647);
+  const requiresCustomer = selectedCustomerId === 'general' && crateLines.some((line) => line.delivered > line.received);
 
   const filteredProducts = useMemo(() => {
     const lowered = searchTerm.toLowerCase();
@@ -171,23 +186,35 @@ export default function PosPagePostgres() {
       return;
     }
 
+    if (invalidCrateReturn || requiresCustomer) {
+      return;
+    }
+
     setIsProcessing(true);
 
     try {
+      const sale = {
+        customerId: selectedCustomerId,
+        discount,
+        crates: crateLines.map(({ productId, delivered, received }) => ({ productId, delivered, received })),
+        items: validCartItems.map((item) => ({
+          productId: item.product.id,
+          quantity: item.quantity,
+        })),
+      };
+      const payload = JSON.stringify(sale);
+      if (saleAttempt.current?.payload !== payload) {
+        saleAttempt.current = { payload, id: crypto.randomUUID() };
+      }
+
       const response = await fetch('/api/sales', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          customerId: selectedCustomerId,
-          discount,
-          items: validCartItems.map((item) => ({
-            productId: item.product.id,
-            quantity: item.quantity,
-          })),
-          createdBy: user.id,
-          createdByName: user.displayName || 'Vendedor Anónimo',
+          ...sale,
+          requestId: saleAttempt.current.id,
         }),
       });
 
@@ -267,7 +294,7 @@ export default function PosPagePostgres() {
                 </CardHeader>
                 <CardFooter className="flex items-center justify-between p-4 pt-0">
                   <div className="text-lg font-semibold">${product.price.toLocaleString('es-CO')}</div>
-                  <Button size="sm" onClick={() => handleAddToCart(product)}>
+                  <Button size="sm" onClick={() => handleAddToCart(product)} disabled={isProcessing}>
                     <PlusCircle className="mr-2 h-4 w-4" />
                     Añadir
                   </Button>
@@ -281,7 +308,7 @@ export default function PosPagePostgres() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle>Carrito</CardTitle>
-            <Button variant="outline" size="sm" onClick={clearCart} disabled={cart.length === 0}>
+            <Button variant="outline" size="sm" onClick={clearCart} disabled={cart.length === 0 || isProcessing}>
               <Trash2 className="mr-2 h-4 w-4" />
               Limpiar
             </Button>
@@ -293,7 +320,7 @@ export default function PosPagePostgres() {
                 Cliente
               </label>
               <Select value={selectedCustomerId} onValueChange={setSelectedCustomerId}>
-                <SelectTrigger disabled={isLoading}>
+                <SelectTrigger disabled={isLoading || isProcessing}>
                   <SelectValue placeholder="Seleccionar cliente" />
                 </SelectTrigger>
                 <SelectContent>
@@ -329,7 +356,9 @@ export default function PosPagePostgres() {
                       <TableCell>
                         <Input
                           type="number"
+                          min={0}
                           value={item.quantity}
+                          disabled={isProcessing}
                           onChange={(event) =>
                             handleQuantityChange(
                               item.product.id,
@@ -351,6 +380,34 @@ export default function PosPagePostgres() {
           {cart.length > 0 && (
             <CardFooter className="flex flex-col gap-4">
               <div className="w-full space-y-2">
+                {crateLines.length > 0 && (
+                  <div className="space-y-2 rounded-md border p-3 text-sm">
+                    <p className="font-semibold">Canastas por producto</p>
+                    {crateLines.map((line) => (
+                      <div key={line.productId} className="space-y-2 border-t pt-2">
+                        <p className="font-medium">{line.productName}</p>
+                        <p>Entregadas: {line.delivered} · Pendientes: {Math.max(0, line.delivered - line.received)}</p>
+                        <div className="flex items-center justify-between gap-3">
+                          <Label htmlFor={`crates-received-${line.productId}`}>Recibidas</Label>
+                          <Input id={`crates-received-${line.productId}`} aria-label={`Canastas recibidas de ${line.productName}`}
+                            type="number" min={0} max={line.delivered} step={1} className="h-8 w-20"
+                            value={line.received} disabled={isProcessing} onChange={(event) => {
+                              const received = Number(event.target.value);
+                              setReceivedByProduct((current) => ({ ...current, [line.productId]: received }));
+                            }} />
+                        </div>
+                      </div>
+                    ))}
+                    {invalidCrateReturn && (
+                      <p className="text-destructive">
+                        Ingresa cantidades enteras dentro de lo entregado por producto. Registra cualquier excedente como devolución.
+                      </p>
+                    )}
+                    {requiresCustomer && (
+                      <p className="text-destructive">Selecciona un cliente identificado si quedan canastas pendientes.</p>
+                    )}
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span>Subtotal</span>
                   <span>${subtotal.toLocaleString('es-CO')}</span>
@@ -363,6 +420,7 @@ export default function PosPagePostgres() {
                       id="discount"
                       type="number"
                       value={discount}
+                      disabled={isProcessing}
                       onChange={(event) =>
                         setDiscount(Number(event.target.value) >= 0 ? Number(event.target.value) : 0)
                       }
@@ -384,7 +442,7 @@ export default function PosPagePostgres() {
                 className="w-full"
                 size="lg"
                 onClick={handleProcessSale}
-                disabled={isProcessing || cart.length === 0 || isUserLoading}
+                disabled={isProcessing || cart.length === 0 || isUserLoading || invalidCrateReturn || requiresCustomer}
               >
                 {isProcessing || isUserLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                 {isProcessing ? 'Procesando...' : isUserLoading ? 'Cargando usuario...' : 'Procesar Venta'}

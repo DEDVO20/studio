@@ -7,6 +7,7 @@ import { LowStockCard } from '@/components/dashboard/low-stock-card';
 import { RecentSales } from '@/components/dashboard/recent-sales';
 import { SalesChart } from '@/components/dashboard/sales-chart';
 import { StatsCard } from '@/components/dashboard/stats-card';
+import type { BillingRange } from '@/lib/billing-period';
 import type { Invoice, Product } from '@/lib/types';
 
 type DashboardSnapshot = {
@@ -19,7 +20,8 @@ type DashboardSnapshot = {
   };
   recentSales: Invoice[];
   lowStockProducts: Product[];
-  salesLast7Days: Invoice[];
+  billingPeriod: BillingRange;
+  salesByDay: Array<{ date: string; sales: number | null }>;
 };
 
 export default function DashboardPagePostgres() {
@@ -95,7 +97,7 @@ export default function DashboardPagePostgres() {
       </div>
       <div className="grid gap-4 md:gap-8 lg:grid-cols-2 xl:grid-cols-3">
         <div className="xl:col-span-2">
-          <SalesChart invoices={snapshot?.salesLast7Days ?? []} isLoading={isLoading} />
+          <SalesChart period={snapshot?.billingPeriod} salesByDay={snapshot?.salesByDay ?? []} isLoading={isLoading} />
         </div>
         <div className="space-y-4">
           <RecentSales recentInvoices={snapshot?.recentSales ?? []} isLoading={isLoading} />

@@ -117,7 +117,14 @@ export function ProductsTable({ products, onAddProduct, onEditProduct, onDeleteP
             unoptimized
           />
         </TableCell>
-        <TableCell className="font-medium">{product.name}</TableCell>
+        <TableCell className="font-medium">
+          {product.name}
+          {product.returnableCratesPerUnit > 0 && (
+            <div className="text-xs font-normal text-muted-foreground">
+              Canastas retornables por unidad: {product.returnableCratesPerUnit}
+            </div>
+          )}
+        </TableCell>
         <TableCell>
           <Badge variant={product.isActive ? 'outline' : 'secondary'}>
             {product.isActive ? 'Activo' : 'Archivado'}

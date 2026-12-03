@@ -18,6 +18,7 @@ type ProductRow = {
   supplier: string;
   image_url: string;
   is_active: boolean;
+  returnable_crates_per_unit: number;
   created_at: Date | string;
   updated_at: Date | string;
 };
@@ -70,6 +71,7 @@ function mapProduct(row: ProductRow): Product {
     supplier: row.supplier,
     imageUrl: row.image_url,
     isActive: row.is_active,
+    returnableCratesPerUnit: row.returnable_crates_per_unit,
     createdAt: asDate(row.created_at),
     updatedAt: asDate(row.updated_at),
   };
@@ -97,7 +99,7 @@ export async function listInventoryProducts() {
     `
       SELECT
         id, name, description, sku, barcode, price, cost, tax_rate, stock, min_stock,
-        category, supplier, image_url, is_active, created_at, updated_at
+        category, supplier, image_url, is_active, returnable_crates_per_unit, created_at, updated_at
       FROM products
       ORDER BY name ASC
     `
@@ -128,7 +130,7 @@ export async function createInventoryAdjustment(input: InventoryAdjustmentInput)
       `
         SELECT
           id, name, description, sku, barcode, price, cost, tax_rate, stock, min_stock,
-          category, supplier, image_url, is_active, created_at, updated_at
+          category, supplier, image_url, is_active, returnable_crates_per_unit, created_at, updated_at
         FROM products
         WHERE id = $1
         FOR UPDATE

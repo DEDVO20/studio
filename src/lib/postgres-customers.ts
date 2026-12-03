@@ -1,7 +1,8 @@
 import 'server-only';
 
 import type { Customer, Invoice } from '@/lib/types';
-import { query } from '@/lib/postgres';
+import { query, withTransaction } from '@/lib/postgres';
+import { getCrateProductBalances } from '@/lib/postgres-crates';
 
 type CustomerRow = {
   id: string;
@@ -170,7 +171,14 @@ export async function updateCustomer(customerId: string, input: CustomerInput) {
 }
 
 export async function deleteCustomer(customerId: string) {
-  await query('DELETE FROM customers WHERE id = $1', [customerId]);
+  return withTransaction(async (client) => {
+    await client.query('SELECT id FROM customers WHERE id = $1 FOR UPDATE', [customerId]);
+    if ((await getCrateProductBalances(customerId, client)).length > 0) {
+      return false;
+    }
+    await client.query('DELETE FROM customers WHERE id = $1', [customerId]);
+    return true;
+  });
 }
 
 export async function listInvoicesForCustomer(customerId: string) {

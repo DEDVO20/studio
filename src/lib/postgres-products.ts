@@ -18,6 +18,7 @@ type ProductRow = {
   supplier: string;
   image_url: string;
   is_active: boolean;
+  returnable_crates_per_unit: number;
   created_at: Date | string;
   updated_at: Date | string;
 };
@@ -36,6 +37,7 @@ type ProductInput = {
   supplier?: string;
   imageUrl?: string;
   isActive: boolean;
+  returnableCratesPerUnit?: number;
 };
 
 function asDate(value: Date | string) {
@@ -62,6 +64,7 @@ function mapProduct(row: ProductRow): Product {
     supplier: row.supplier,
     imageUrl: row.image_url,
     isActive: row.is_active,
+    returnableCratesPerUnit: row.returnable_crates_per_unit,
     createdAt: asDate(row.created_at),
     updatedAt: asDate(row.updated_at),
   };
@@ -83,10 +86,11 @@ function normalizeProductInput(input: ProductInput) {
     imageUrl:
       input.imageUrl || `https://picsum.photos/seed/${input.sku || `prod-${Date.now()}`}/400/400`,
     isActive: input.isActive,
+    returnableCratesPerUnit: input.returnableCratesPerUnit,
   };
 }
 
-export async function listProducts() {
+export async function listProducts(filter?: { search: string; category: string; lowStock: boolean }) {
   const result = await query<ProductRow>(
     `
       SELECT
@@ -104,14 +108,24 @@ export async function listProducts() {
         supplier,
         image_url,
         is_active,
+        returnable_crates_per_unit,
         created_at,
         updated_at
       FROM products
+      ${filter ? `WHERE ($1 = '' OR strpos(lower(name), lower($1)) > 0
+        OR strpos(lower(sku), lower($1)) > 0 OR strpos(lower(barcode), lower($1)) > 0)
+        AND ($2 = '' OR category = $2) AND (NOT $3::boolean OR stock <= min_stock)` : ''}
       ORDER BY created_at DESC
-    `
+    `,
+    filter ? [filter.search, filter.category, filter.lowStock] : []
   );
 
   return result.rows.map(mapProduct);
+}
+
+export async function listProductCategories() {
+  const result = await query<{ category: string }>('SELECT DISTINCT category FROM products ORDER BY category');
+  return result.rows.map((row) => row.category);
 }
 
 export async function createProduct(input: ProductInput) {
@@ -132,9 +146,10 @@ export async function createProduct(input: ProductInput) {
         category,
         supplier,
         image_url,
-        is_active
+        is_active,
+        returnable_crates_per_unit
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, COALESCE($14, 0))
       RETURNING
         id,
         name,
@@ -150,6 +165,7 @@ export async function createProduct(input: ProductInput) {
         supplier,
         image_url,
         is_active,
+        returnable_crates_per_unit,
         created_at,
         updated_at
     `,
@@ -167,6 +183,7 @@ export async function createProduct(input: ProductInput) {
       normalized.supplier,
       normalized.imageUrl,
       normalized.isActive,
+      normalized.returnableCratesPerUnit ?? null,
     ]
   );
 
@@ -193,6 +210,7 @@ export async function updateProduct(productId: string, input: ProductInput) {
         supplier = $12,
         image_url = $13,
         is_active = $14,
+        returnable_crates_per_unit = COALESCE($15, returnable_crates_per_unit),
         updated_at = NOW()
       WHERE id = $1
       RETURNING
@@ -210,6 +228,7 @@ export async function updateProduct(productId: string, input: ProductInput) {
         supplier,
         image_url,
         is_active,
+        returnable_crates_per_unit,
         created_at,
         updated_at
     `,
@@ -228,6 +247,7 @@ export async function updateProduct(productId: string, input: ProductInput) {
       normalized.supplier,
       normalized.imageUrl,
       normalized.isActive,
+      normalized.returnableCratesPerUnit ?? null,
     ]
   );
 

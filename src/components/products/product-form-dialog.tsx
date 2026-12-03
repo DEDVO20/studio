@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
 import {
   Dialog,
   DialogContent,
@@ -50,6 +51,7 @@ export function ProductFormDialog({
   product,
 }: ProductFormDialogProps) {
   const [isSaving, setIsSaving] = useState(false);
+  const [requiresCrateReturn, setRequiresCrateReturn] = useState(false);
   const form = useForm<ProductFormValues>({
     resolver: zodResolver(productSchema),
     defaultValues: {
@@ -65,13 +67,15 @@ export function ProductFormDialog({
       description: '',
       imageUrl: '',
       isActive: true,
+      returnableCratesPerUnit: 0,
     },
   });
 
   useEffect(() => {
     if (isOpen) {
+      setRequiresCrateReturn((product?.returnableCratesPerUnit ?? 0) > 0);
       if (product) {
-        form.reset(product);
+        form.reset({ ...product, returnableCratesPerUnit: product.returnableCratesPerUnit ?? 0 });
       } else {
         form.reset({
           name: '',
@@ -86,12 +90,18 @@ export function ProductFormDialog({
           description: '',
           imageUrl: '',
           isActive: true,
+          returnableCratesPerUnit: 0,
         });
       }
     }
   }, [isOpen, product, form]);
 
   const onSubmit = async (values: ProductFormValues) => {
+    if (requiresCrateReturn && !values.returnableCratesPerUnit) {
+      form.setError('returnableCratesPerUnit', { message: 'Ingresa al menos una canasta.' });
+      return;
+    }
+
     setIsSaving(true);
     try {
       await onSave(values);
@@ -297,6 +307,49 @@ export function ProductFormDialog({
                 />
             </div>
             
+            <div className="space-y-3 rounded-lg border p-3">
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor="requires-crate-return">Requiere devolución de canastas</Label>
+                <Switch
+                  id="requires-crate-return"
+                  checked={requiresCrateReturn}
+                  onCheckedChange={(checked) => {
+                    setRequiresCrateReturn(checked);
+                    form.setValue('returnableCratesPerUnit', checked ? 1 : 0, {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    });
+                  }}
+                />
+              </div>
+              {!requiresCrateReturn && <p className="text-sm text-muted-foreground">Este producto se vende sin generar una deuda de canastas.</p>}
+              {requiresCrateReturn && (
+                <FormField
+                  control={form.control}
+                  name="returnableCratesPerUnit"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Canastas completas por unidad vendida</FormLabel>
+                      <FormControl>
+                        <Input
+                          {...field}
+                          type="number"
+                          min={1}
+                          step={1}
+                          value={field.value ?? ''}
+                          onChange={(event) => {
+                            const { value, valueAsNumber } = event.currentTarget;
+                            field.onChange(value === '' ? undefined : valueAsNumber);
+                          }}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
+            </div>
+
             <FormField
               control={form.control}
               name="isActive"

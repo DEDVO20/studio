@@ -67,6 +67,11 @@ export const productSchema = z.object({
     category: z.string().min(3, { message: 'La categoría es obligatoria.' }),
     supplier: z.string().optional(),
     isActive: z.boolean().default(true),
+    returnableCratesPerUnit: z.number()
+        .int({ message: 'La cantidad de canastas debe ser un número entero.' })
+        .min(0, { message: 'La cantidad de canastas no puede ser negativa.' })
+        .max(2147483647, { message: 'La cantidad de canastas es demasiado grande.' })
+        .optional(),
 });
 
 

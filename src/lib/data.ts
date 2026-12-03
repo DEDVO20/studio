@@ -25,6 +25,7 @@ export const mockProducts: Product[] = [
     taxRate: 0.05, // 5%
     stock: 80,
     minStock: 20,
+    returnableCratesPerUnit: 0,
     category: 'Granos',
     supplier: 'Distribuidora La Cosecha',
     imageUrl: 'https://picsum.photos/seed/NEX-ARZ-001/400/400',
@@ -43,6 +44,7 @@ export const mockProducts: Product[] = [
     taxRate: 0.19, // 19%
     stock: 8,
     minStock: 15,
+    returnableCratesPerUnit: 0,
     category: 'Endulzantes',
     supplier: 'Ingenio Manuelita',
     imageUrl: 'https://picsum.photos/seed/NEX-AZU-002/400/400',
@@ -61,6 +63,7 @@ export const mockProducts: Product[] = [
     taxRate: 0, // 0%
     stock: 50,
     minStock: 20,
+    returnableCratesPerUnit: 0,
     category: 'Endulzantes',
     supplier: 'Trapiches del Valle',
     imageUrl: 'https://picsum.photos/seed/NEX-PAN-003/400/400',
@@ -79,6 +82,7 @@ export const mockProducts: Product[] = [
     taxRate: 0.19, // 19%
     stock: 120,
     minStock: 50,
+    returnableCratesPerUnit: 0,
     category: 'Aceites',
     supplier: 'Grasas y Aceites S.A.',
     imageUrl: 'https://picsum.photos/seed/NEX-ACE-004/400/400',
@@ -97,6 +101,7 @@ export const mockProducts: Product[] = [
     taxRate: 0.19, // 19%
     stock: 4,
     minStock: 10,
+    returnableCratesPerUnit: 0,
     category: 'Bebidas',
     supplier: 'Colcafé',
     imageUrl: 'https://picsum.photos/seed/NEX-CAF-005/400/400',

@@ -1,6 +1,6 @@
 'use client';
 
-import { BarChart3, FileText, Package, Users, ArrowRight } from 'lucide-react';
+import { BarChart3, ClipboardList, FileText, Package, Users, ArrowRight } from 'lucide-react';
 import {
   Card,
   CardContent,
@@ -13,6 +13,13 @@ import Link from 'next/link';
 
 const reportTypes = [
   {
+    title: 'Cartera',
+    description: 'Consulta el dinero y las canastas que debe cada cliente.',
+    icon: ClipboardList,
+    href: '/receivables',
+    color: 'text-orange-600',
+  },
+  {
     title: 'Reporte de Ventas',
     description: 'Analiza ingresos, productos más vendidos y rendimiento por período.',
     icon: BarChart3,
@@ -21,24 +28,31 @@ const reportTypes = [
   },
   {
     title: 'Reporte de Inventario',
-    description: 'Consulta valor del inventario, rotación de stock y productos por agotarse.',
+    description: 'Consulta existencias, valor a costo y productos por agotarse.',
     icon: Package,
     href: '/reports/inventory',
     color: 'text-blue-600',
   },
   {
     title: 'Reporte de Clientes',
-    description: 'Identifica tus mejores clientes, saldos pendientes y historial de compras.',
+    description: 'Consulta saldos pendientes, uso del crédito y detalle por cliente.',
     icon: Users,
     href: '/reports/customers',
     color: 'text-orange-600',
   },
   {
     title: 'Reporte de Gastos',
-    description: 'Visualiza la distribución de gastos por categoría y su evolución en el tiempo.',
+    description: 'Consulta gastos por período, categoría y medio de pago.',
     icon: FileText,
     href: '/reports/expenses',
     color: 'text-red-600',
+  },
+  {
+    title: 'Reporte de Canastas',
+    description: 'Consulta entregas, devoluciones y saldos por producto y período.',
+    icon: Package,
+    href: '/reports/crates',
+    color: 'text-blue-600',
   },
 ];
 

@@ -162,7 +162,8 @@ export default function CustomersPagePostgres() {
       });
 
       if (!response.ok) {
-        throw new Error('No se pudo eliminar el cliente.');
+        const body = await response.json().catch(() => null) as { message?: string } | null;
+        throw new Error(body?.message || 'No se pudo eliminar el cliente.');
       }
 
       await loadCustomers();

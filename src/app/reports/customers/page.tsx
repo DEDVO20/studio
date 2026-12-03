@@ -1,1 +1,1 @@
-export { default } from './customers-report-page-postgres';
+export { default } from './customers-report';

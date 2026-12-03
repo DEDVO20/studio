@@ -5,72 +5,84 @@ import Link from 'next/link';
 import { Search, ShoppingCart } from 'lucide-react';
 
 import { InvoicesTable } from '@/components/invoices/invoices-table';
+import { BillingPeriodFilter } from '@/components/reports/billing-period-filter';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
 import type { Customer, Invoice } from '@/lib/types';
+import {
+  formatBillingTimestamp, getBillingPeriod, invoicePeriodUrl, resolveBillingRange, type BillingRangeMode,
+} from '@/lib/billing-period';
+
+function normalizeInvoice(invoice: Invoice): Invoice {
+  return {
+    ...invoice,
+    dueDate: new Date(invoice.dueDate),
+    createdAt: new Date(invoice.createdAt),
+    updatedAt: new Date(invoice.updatedAt),
+  };
+}
 
 export default function InvoicesPagePostgresFixed() {
   const { toast } = useToast();
   const [searchTerm, setSearchTerm] = useState('');
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-
-  const loadInvoices = async () => {
-    setIsLoading(true);
-
-    try {
-      const [invoiceResponse, customerResponse] = await Promise.all([
-        fetch('/api/invoices', { method: 'GET', cache: 'no-store' }),
-        fetch('/api/customers', { method: 'GET', cache: 'no-store' }),
-      ]);
-
-      if (!invoiceResponse.ok) {
-        throw new Error('No se pudieron cargar las facturas.');
-      }
-
-      if (!customerResponse.ok) {
-        throw new Error('No se pudieron cargar los clientes.');
-      }
-
-      const invoiceBody = (await invoiceResponse.json()) as { invoices: Invoice[] };
-      const customerBody = (await customerResponse.json()) as { customers: Customer[] };
-
-      setInvoices(
-        invoiceBody.invoices.map((inv) => ({
-          ...inv,
-          dueDate: new Date(inv.dueDate),
-          createdAt: new Date(inv.createdAt),
-          updatedAt: new Date(inv.updatedAt),
-        }))
-      );
-      setCustomers(
-        customerBody.customers.map((cust) => ({
-          ...cust,
-          createdAt: new Date(cust.createdAt),
-          updatedAt: new Date(cust.updatedAt),
-        }))
-      );
-    } catch (error) {
-      console.error('Error loading invoices page from Postgres:', error);
-      toast({
-        variant: 'destructive',
-        title: 'Error',
-        description:
-          error instanceof Error ? error.message : 'No se pudieron cargar las facturas.',
-      });
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const [periodMode, setPeriodMode] = useState<BillingRangeMode>('all');
+  const [customPeriod, setCustomPeriod] = useState(() => getBillingPeriod());
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const period = resolveBillingRange(periodMode, customPeriod);
+  const requestUrl = periodMode === 'all' || period ? invoicePeriodUrl(period) : null;
+  const isLoading = requestUrl !== null && loadedUrl !== requestUrl;
 
   useEffect(() => {
-    void loadInvoices();
-  }, []);
+    const controller = new AbortController();
+    void fetch('/api/customers', { cache: 'no-store', signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('No se pudieron cargar los clientes.');
+        const body = await response.json() as { customers: Customer[] };
+        if (!controller.signal.aborted) {
+          setCustomers(body.customers.map((customer) => ({
+            ...customer,
+            createdAt: new Date(customer.createdAt),
+            updatedAt: new Date(customer.updatedAt),
+          })));
+        }
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          console.error('Error loading invoice customers:', error);
+          toast({ variant: 'destructive', title: 'No se pudieron cargar los clientes' });
+        }
+      });
+    return () => controller.abort();
+  }, [toast]);
+
+  useEffect(() => {
+    if (!requestUrl) return;
+    const controller = new AbortController();
+    void fetch(requestUrl, { cache: 'no-store', signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('No se pudieron cargar las facturas.');
+        const body = await response.json() as { invoices: Invoice[] };
+        if (!controller.signal.aborted) setInvoices(body.invoices.map(normalizeInvoice));
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          console.error('Error loading invoices:', error);
+          setInvoices([]);
+          toast({ variant: 'destructive', title: 'No se pudieron cargar las facturas' });
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadedUrl(requestUrl);
+      });
+    return () => controller.abort();
+  }, [requestUrl, toast]);
 
   const filteredInvoices = useMemo(() => {
+    if (!requestUrl || loadedUrl !== requestUrl) return [];
     const sortedInvoices = [...invoices].sort(
       (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
     );
@@ -85,7 +97,7 @@ export default function InvoicesPagePostgresFixed() {
         invoice.customerName.toLowerCase().includes(lowered) ||
         invoice.invoiceNumber.toLowerCase().includes(lowered)
     );
-  }, [invoices, searchTerm]);
+  }, [invoices, loadedUrl, requestUrl, searchTerm]);
 
   const pendingInvoices = filteredInvoices.filter((invoice) => invoice.status === 'pending');
   const partialInvoices = filteredInvoices.filter((invoice) => invoice.status === 'partial');
@@ -106,7 +118,10 @@ export default function InvoicesPagePostgresFixed() {
       throw new Error(body?.message || 'No se pudo actualizar la factura.');
     }
 
-    await loadInvoices();
+    const body = await response.json() as { invoice: Invoice };
+    setInvoices((current) => current.map((invoice) =>
+      invoice.id === body.invoice.id ? normalizeInvoice(body.invoice) : invoice
+    ));
   };
 
   const loadCustomerById = async (customerId: string) => {
@@ -154,7 +169,7 @@ export default function InvoicesPagePostgresFixed() {
       'Notas',
       'Fecha Vencimiento',
       'Creado Por',
-      'Fecha Creacion',
+      'Fecha de emisión (hora de Colombia)',
     ];
 
     const csvRows = invoicesToExport.map((invoice) =>
@@ -174,7 +189,7 @@ export default function InvoicesPagePostgresFixed() {
         `"${invoice.notes.replace(/"/g, '""')}"`,
         invoice.dueDate.toISOString(),
         `"${invoice.createdByName.replace(/"/g, '""')}"`,
-        invoice.createdAt.toISOString(),
+        formatBillingTimestamp(invoice.createdAt),
       ].join(',')
     );
 
@@ -196,6 +211,14 @@ export default function InvoicesPagePostgresFixed() {
 
   return (
     <div className="space-y-4">
+      <BillingPeriodFilter
+        mode={periodMode}
+        onModeChange={setPeriodMode}
+        custom={customPeriod}
+        onCustomChange={setCustomPeriod}
+        range={period}
+        allowAll
+      />
       <div className="flex items-center gap-4">
         <div className="relative flex-1">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />

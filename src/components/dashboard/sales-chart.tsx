@@ -1,9 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
 import { Line, LineChart, ResponsiveContainer, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
-import { format, startOfDay, subDays } from 'date-fns';
-import { es } from 'date-fns/locale';
 
 import {
   Card,
@@ -14,10 +11,9 @@ import {
 } from '@/components/ui/card';
 import {
   ChartContainer,
-  ChartTooltip,
   ChartTooltipContent,
 } from '@/components/ui/chart';
-import type { Invoice } from '@/lib/types';
+import { formatBillingDay, formatBillingRange, type BillingRange } from '@/lib/billing-period';
 import { Skeleton } from '../ui/skeleton';
 
 const chartConfig = {
@@ -28,47 +24,30 @@ const chartConfig = {
 };
 
 type SalesChartProps = {
-    invoices: Invoice[];
+    period?: BillingRange;
+    salesByDay: Array<{ date: string; sales: number | null }>;
     isLoading: boolean;
 };
 
-export function SalesChart({ invoices, isLoading }: SalesChartProps) {
-  const chartData = useMemo(() => {
-    const last7Days: { date: string, sales: number }[] = [];
-    const today = startOfDay(new Date());
-    for (let i = 6; i >= 0; i--) {
-        const day = subDays(today, i);
-        last7Days.push({
-            date: format(day, 'EEE', { locale: es }),
-            sales: 0,
-        });
-    }
-
-    invoices.forEach(invoice => {
-        const invoiceDayStr = format(startOfDay(invoice.createdAt), 'EEE', { locale: es });
-        const dayData = last7Days.find(d => d.date === invoiceDayStr);
-        if (dayData) {
-            dayData.sales += invoice.total;
-        }
-    });
-
-    return last7Days;
-  }, [invoices]);
-
+export function SalesChart({ period, salesByDay, isLoading }: SalesChartProps) {
   const renderContent = () => {
     if (isLoading) {
         return <Skeleton className="h-[250px] w-full" />;
+    }
+    if (!period) {
+      return <p className="py-10 text-center text-sm text-muted-foreground">No se pudo cargar el período comercial.</p>;
     }
 
     return (
         <ChartContainer config={chartConfig} className="h-[250px] w-full">
             <ResponsiveContainer>
             <LineChart
-                data={chartData}
+                data={salesByDay}
                 margin={{ top: 5, right: 10, left: -20, bottom: 0 }}
             >
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="date" tickLine={false} axisLine={false} tickMargin={8} />
+                <XAxis dataKey="date" tickLine={false} axisLine={false} tickMargin={8}
+                    tickFormatter={(day) => formatBillingDay(day, true)} />
                 <YAxis 
                     tickLine={false} 
                     axisLine={false} 
@@ -83,6 +62,10 @@ export function SalesChart({ invoices, isLoading }: SalesChartProps) {
                     cursor={false}
                     content={<ChartTooltipContent 
                         indicator="dot" 
+                    labelFormatter={(_, items) => {
+                        const day = items[0]?.payload?.date;
+                        return day ? formatBillingDay(day) : '';
+                    }}
                         formatter={(value) => `$${Number(value).toLocaleString('es-CO')}`}
                     />}
                 />
@@ -102,10 +85,8 @@ export function SalesChart({ invoices, isLoading }: SalesChartProps) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Ventas - Últimos 7 Días</CardTitle>
-        <CardDescription>
-          Un resumen del rendimiento de tus ventas en la última semana.
-        </CardDescription>
+        <CardTitle>Ventas del período actual</CardTitle>
+        {period && <CardDescription>{formatBillingRange(period)} · Hora de Colombia</CardDescription>}
       </CardHeader>
       <CardContent>
         {renderContent()}

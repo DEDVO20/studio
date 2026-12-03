@@ -3,8 +3,7 @@
 
 import { useMemo } from 'react';
 import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
-import { format, startOfDay } from 'date-fns';
-import { es } from 'date-fns/locale';
+import { billingDay, formatBillingDay } from '@/lib/billing-period';
 
 import {
   Card,
@@ -15,7 +14,6 @@ import {
 } from '@/components/ui/card';
 import {
   ChartContainer,
-  ChartTooltip,
   ChartTooltipContent,
 } from '@/components/ui/chart';
 import type { Invoice } from '@/lib/types';
@@ -41,16 +39,14 @@ export function SalesByDayChart({ invoices, isLoading }: SalesByDayChartProps) {
     const salesByDay: Record<string, number> = {};
 
     invoices.forEach(invoice => {
-        const day = format(startOfDay(invoice.createdAt), 'yyyy-MM-dd');
+        const day = billingDay(invoice.createdAt);
         if (!salesByDay[day]) {
             salesByDay[day] = 0;
         }
         salesByDay[day] += invoice.total;
     });
 
-    return Object.entries(salesByDay)
-        .map(([date, sales]) => ({ date: format(new Date(date), 'MMM d', { locale: es }), sales }))
-        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    return Object.keys(salesByDay).sort().map((date) => ({ date, sales: salesByDay[date] }));
 
   }, [invoices]);
 
@@ -72,7 +68,8 @@ export function SalesByDayChart({ invoices, isLoading }: SalesByDayChartProps) {
         <ResponsiveContainer>
           <BarChart data={chartData} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="date" tickLine={false} axisLine={false} tickMargin={8} />
+              <XAxis dataKey="date" tickLine={false} axisLine={false} tickMargin={8}
+                tickFormatter={(day) => formatBillingDay(day, true)} />
               <YAxis 
                 tickLine={false} 
                 axisLine={false} 
@@ -87,6 +84,10 @@ export function SalesByDayChart({ invoices, isLoading }: SalesByDayChartProps) {
                 cursor={false} 
                 content={<ChartTooltipContent 
                   indicator="dot" 
+                  labelFormatter={(_, items) => {
+                    const day = items[0]?.payload?.date;
+                    return day ? formatBillingDay(day) : '';
+                  }}
                   formatter={(value) => `$${Number(value).toLocaleString('es-CO')}`}
                 />} 
               />
